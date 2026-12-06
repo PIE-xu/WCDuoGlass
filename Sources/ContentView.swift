@@ -196,14 +196,8 @@ private struct ToggleView: View {
                                           + "微信运行时会把内存里的实验表写回磁盘，覆盖你的修改。")
 
                     SectionCard(title: "实验开关", systemImage: "switch.2") {
-                        Picker("目标实验", selection: $model.target) {
-                            ForEach(ExptTarget.allCases) { item in
-                                Text(item.title).tag(item)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityLabel("选择要改写的实验")
-
+                        Text(model.target.title)
+                            .font(.subheadline)
                         Text(model.target.key)
                             .font(.system(.footnote, design: .monospaced))
                             .textSelection(.enabled)

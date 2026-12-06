@@ -12,7 +12,6 @@
 #include <errno.h>
 
 NSString *const WCExptKeyLiquidGlass = @"clicfg_ios26_redesign_enabled";
-NSString *const WCExptKeyDuoSearch   = @"clicfg_ios_websearch_duo_new_style";
 
 static const NSUInteger kMaxFileSize = 64 * 1024 * 1024;
 static const NSUInteger kMaxBackups  = 10;

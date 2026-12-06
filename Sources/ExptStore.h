@@ -17,8 +17,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 液态玻璃主开关（+[WCUIConfig isLiquidGlassRedesignEnabled] 读取）
 extern NSString *const WCExptKeyLiquidGlass;
-/// Duo 搜索新样式（+[FTSWebSearchMgr isDuoNewStyleEnabled] 读取）
-extern NSString *const WCExptKeyDuoSearch;
 
 @interface WCExptFile : NSObject
 @property (nonatomic, copy) NSString *name;

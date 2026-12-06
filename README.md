@@ -154,10 +154,6 @@ xcodebuild -project WCDuoGlass.xcodeproj -scheme WCDuoGlass \
 - **退出登录会强制关闭**。`-[MicroMessengerAppDelegate closeMainFrameWithoutReset]` 会以
   `arg = 0` 调用同一方法，无条件把 `enabled` 置 `NO` 并重置 `initialized`。
   必须在**已登录状态**下冷启动才生效。
-- **搜索页 Duo 新样式开不了**。`clicfg_ios_websearch_duo_new_style` 的默认值本来就是 1，
-  但 `+[FTSWebSearchMgr isDuoNewStyleEnabled]` 第一关就是
-  `if (![WCUIConfig supportPhoneLandscapeUI]) return NO`，而那是纯 `[DeviceInfo isiPhoneDuo]`，
-  **没有任何实验 key 能绕过**。搜索栏玻璃布局依赖同一条件，同样开不了。
 - **`isLargeNavigationItem` 改不了**。它是派生值
   `isiPhoneDuo || (isiOS26plus && !isLiquidGlassRedesignEnabled)`，没有 setter，
   液态玻璃打开后自动变 `NO`。

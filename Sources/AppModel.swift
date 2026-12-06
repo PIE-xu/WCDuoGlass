@@ -21,21 +21,18 @@ private func describeWorseQuery(_ code: Int64) -> String {
 /// 由 `[[WCExpt externalIMP] getExpt:key withBoolDef:NO]` 重新读取。
 enum ExptTarget: String, CaseIterable, Identifiable, Sendable {
     case liquidGlass
-    case duoSearch
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .liquidGlass: "液态玻璃主开关"
-        case .duoSearch: "Duo 搜索新样式"
         }
     }
 
     var key: String {
         switch self {
         case .liquidGlass: WCExptKeyLiquidGlass
-        case .duoSearch: WCExptKeyDuoSearch
         }
     }
 
@@ -43,9 +40,6 @@ enum ExptTarget: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .liquidGlass:
             "控制标签栏、返回控件、输入框等是否走悬浮玻璃样式。这是主开关。"
-        case .duoSearch:
-            "只影响搜索页的 Duo 新样式，且要求 supportPhoneLandscapeUI（直板机为否），"
-            + "在直板机上很可能不生效。"
         }
     }
 }
