@@ -2,11 +2,14 @@
 //  ExptStore.h
 //  微信 mmexpt 实验缓存的读取、扫描、改写、备份与还原。
 //
-//  目标路径（由微信 8.0.81 反汇编确认）：
-//    <微信 Data 容器>/Library/Caches/<MD5(用户名)>/mmexpt/
+//  目标路径（由微信 8.0.81 反汇编 + 1.0.2 日志实测确认）：
+//    <微信 Data 容器>/Library/WechatPrivate/<MD5(用户名)>/mmexpt/
 //      exptappkey.cache   NSDictionary<NSString, NSString>  key -> exptId   （优先路径）
 //      exptappitem.cache  NSDictionary<NSString, MMExptItem> exptId -> item  （值在 exptArgs）
 //      exptkey.cache / exptitem.cache                      回退路径
+//
+//  注：+[CUtility GetLibraryCachePath] 名字带 Cache，实际用 NSLibraryDirectory 并追加
+//  /WechatPrivate，所以不在 Library/Caches 下。
 //
 //  所有读写都在沙盒扩展保护下进行：每次操作先为 mmexpt 目录申请扩展，结束即释放。
 //

@@ -334,7 +334,7 @@ static BOOL WCIsHex32(NSString *name) {
 }
 
 /// 聊天媒体、小程序包、全文索引及系统渲染缓存等重型目录：体量极大（常有数十万文件），
-/// 主扫描阶段先延后，避免像 Issue #12 那样在 Documents/.../Img 里耗光预算而漏掉 Library/Caches。
+/// 主扫描阶段先延后，避免像 Issue #12 那样在 Documents/.../Img 里耗光预算而漏掉 Library/WechatPrivate。
 static BOOL WCIsHeavyDir(NSString *name) {
     static NSSet<NSString *> *heavy;
     static dispatch_once_t once;
@@ -353,7 +353,8 @@ static BOOL WCIsHeavyDir(NSString *name) {
     return [heavy containsObject:name.lowercaseString];
 }
 
-/// 目录扫描优先级（数值越小越优先）：确保第一时间直达 Library/Caches/<MD5>/mmexpt。
+/// 目录扫描优先级（数值越小越优先）：确保第一时间直达
+/// Library/WechatPrivate/<MD5>/mmexpt（真实路径，见 WCDirectMmexptDirectories 注释）。
 static int WCDirPriority(NSString *name, int depth) {
     if ([name rangeOfString:@"expt" options:NSCaseInsensitiveSearch].location != NSNotFound) {
         return 0;
@@ -364,15 +365,15 @@ static int WCDirPriority(NSString *name, int depth) {
         return 3;
     }
     if (depth == 1) {
-        if ([name isEqualToString:@"Caches"]) return 1;
-        if ([name isEqualToString:@"WechatPrivate"] ||
-            [name isEqualToString:@"MMappedKV"] ||
+        if ([name isEqualToString:@"WechatPrivate"]) return 1;
+        if ([name isEqualToString:@"Caches"]) return 2;
+        if ([name isEqualToString:@"MMappedKV"] ||
             [name isEqualToString:@"Application Support"] ||
             WCIsHex32(name)) {
-            return 2;
+            return 3;
         }
         if (WCIsHeavyDir(name)) return 9;
-        return 3;
+        return 4;
     }
     if (WCIsHex32(name)) return 1;
     if (WCIsHeavyDir(name)) return 9;
@@ -526,6 +527,89 @@ static void WCScanTree(WCTreeScan *s, NSString *dir, int depth) {
     }
 }
 
+/// Phase 0：直接探测已知的 mmexpt 候选路径，不做全树遍历。
+///
+/// 只判断 mmexpt 目录是否存在（与 WCScanTree 的命中语义一致），
+/// 顺带在日志里注明 exptappkey.cache / exptappitem.cache 是否在位。
+/// 返回命中的 mmexpt 目录（已去重、未排序，调用方沿用原有排序）。
+///
+/// 背景：Issue #12 的根因是全树 DFS 在 Documents/.../Img 这类重型目录里耗尽预算，
+/// 导致真正的 mmexpt 被假阴性漏掉。这里先按已知布局直查，
+/// 命中就完全不必进入几十 GB 的全树扫描；未命中才退回原有 DFS 兜底。
+///
+/// 真实路径（1.0.2 日志实测确认）：
+///   +[CUtility GetLibraryCachePath] 名字里带 Cache，实际用的是 NSLibraryDirectory，
+///   并在后面追加 /WechatPrivate。所以实验缓存在
+///     <Data 容器>/Library/WechatPrivate/<MD5(用户名)>/mmexpt/
+///   里面是 exptappkey.cache 与 exptappitem.cache。
+///   旧版本按 Library/Caches/<MD5>/mmexpt 探测，全部落空。
+static NSArray<NSString *> *WCDirectMmexptDirectories(NSString *container,
+                                                       NSMutableString *log) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSString *> *found = [NSMutableArray array];
+
+    // 候选 1（主路径，已实测）：Library/WechatPrivate/<子目录>/mmexpt
+    // 候选 2：Library/WechatPrivate/mmexpt（无账号子目录）
+    // 候选 3：Library/Caches/<子目录>/mmexpt（旧假设，保留兼容）
+    // 候选 4：Library/Caches/mmexpt
+    // 候选 5：Library/Caches/com.tencent.xin/<子目录>/mmexpt
+    NSString *library = [container stringByAppendingPathComponent:@"Library"];
+    NSString *privateDir = [library stringByAppendingPathComponent:@"WechatPrivate"];
+    NSString *caches = [library stringByAppendingPathComponent:@"Caches"];
+
+    void (^checkMmexpt)(NSString *) = ^(NSString *candidate) {
+        BOOL isDir = NO;
+        if (![fm fileExistsAtPath:candidate isDirectory:&isDir] || !isDir) return;
+        if ([found containsObject:candidate]) return;
+        [found addObject:candidate];
+        BOOL hasKey = [fm fileExistsAtPath:
+            [candidate stringByAppendingPathComponent:@"exptappkey.cache"]];
+        BOOL hasItem = [fm fileExistsAtPath:
+            [candidate stringByAppendingPathComponent:@"exptappitem.cache"]];
+        [log appendFormat:@"  直接定位命中：%@（exptappkey.cache %@，exptappitem.cache %@）\n",
+         candidate, hasKey ? @"在" : @"不在", hasItem ? @"在" : @"不在"];
+    };
+
+    // 枚举一个父目录的全部子目录，对每个子目录查 <子目录>/mmexpt。
+    // 父目录不存在/不可读时静默跳过（只记一行），避免 Documents 下几十个子目录刷屏。
+    void (^probeChildren)(NSString *, NSString *) = ^(NSString *parent, NSString *label) {
+        NSError *error = nil;
+        NSArray<NSString *> *children =
+            [fm contentsOfDirectoryAtPath:parent error:&error];
+        if (!children) {
+            [log appendFormat:@"  直接定位：%@ 不可枚举（%@）\n", label,
+             error.localizedDescription ?: @"未知错误"];
+            return;
+        }
+        NSUInteger hitsBefore = found.count;
+        for (NSString *child in children) {
+            if ([child isEqualToString:@"."] || [child isEqualToString:@".."]) continue;
+            NSString *childPath = [parent stringByAppendingPathComponent:child];
+            BOOL isDir = NO;
+            if (![fm fileExistsAtPath:childPath isDirectory:&isDir] || !isDir) continue;
+            checkMmexpt([childPath stringByAppendingPathComponent:@"mmexpt"]);
+        }
+        if (found.count == hitsBefore) {
+            [log appendFormat:@"  直接定位：%@ 下枚举 %lu 个条目，未命中。\n",
+             label, (unsigned long)children.count];
+        }
+    };
+
+    [log appendString:@"\n── 直接定位（Phase 0）──\n"];
+    // 主路径：Library/WechatPrivate/<账号>/mmexpt
+    probeChildren(privateDir, @"Library/WechatPrivate");
+    checkMmexpt([privateDir stringByAppendingPathComponent:@"mmexpt"]);
+    // 旧假设兜底：Library/Caches/<账号>/mmexpt
+    probeChildren(caches, @"Library/Caches");
+    checkMmexpt([caches stringByAppendingPathComponent:@"mmexpt"]);
+    // 候选 5：Library/Caches/com.tencent.xin/<子目录>/mmexpt
+    probeChildren([caches stringByAppendingPathComponent:@"com.tencent.xin"],
+                  @"Library/Caches/com.tencent.xin");
+
+    if (!found.count) [log appendString:@"  直接定位：5 条候选路径均未命中。\n"];
+    return found;
+}
+
 NSArray<NSString *> *WCExptDirectories(NSString **diagnostic) {
     NSMutableString *log = [NSMutableString string];
     NSString *container = WCWeChatDataContainer(&log);
@@ -535,7 +619,7 @@ NSArray<NSString *> *WCExptDirectories(NSString **diagnostic) {
     }
 
     // 对容器根申请扩展：实测 std flags 可以签发，扩展覆盖整棵子树，
-    // 所以不需要再猜 mmexpt 到底在 Caches 还是 Documents、几层嵌套。
+    // 所以不需要再猜 mmexpt 到底在 WechatPrivate 还是 Caches、几层嵌套。
     NSString *method = nil;
     int64_t token = WCGrantAccess(container, &method);
     [log appendFormat:@"授权容器根 %@\n  → %@\n", container, method ?: @"(nil)"];
@@ -543,6 +627,14 @@ NSArray<NSString *> *WCExptDirectories(NSString **diagnostic) {
         if (diagnostic) *diagnostic = log;
         return @[];
     }
+
+    // 计时起点放在 Phase 0 之前：日志里的「用时」要包含直接定位本身。
+    NSTimeInterval began = NSProcessInfo.processInfo.systemUptime;
+
+    // Phase 0：先直接探测已知路径；命中即返回，不做全树扫描。
+    NSArray<NSString *> *directDirs = WCDirectMmexptDirectories(container, log);
+    BOOL directHit = directDirs.count > 0;
+    BOOL scanRan = NO;
 
     WCTreeScan scan;
     scan.exptDirs = [NSMutableArray array];
@@ -560,42 +652,52 @@ NSArray<NSString *> *WCExptDirectories(NSString **diagnostic) {
     scan.deferHeavy = YES;
     scan.timedOut = NO;
     scan.budgetHit = NO;
-    NSTimeInterval began = NSProcessInfo.processInfo.systemUptime;
-    scan.deadline = began + 40.0;
+    // 全树扫描的超时只从扫描开始算，不被 Phase 0 占用。
+    scan.deadline = NSProcessInfo.processInfo.systemUptime + 40.0;
 
-    // 第一阶段：按优先级（Library/Caches 优先）扫描全容器，暂缓进入聊天图片/视频等重型目录。
-    WCScanTree(&scan, container, 0);
+    if (!directHit) {
+        scanRan = YES;
+        // 第一阶段：按优先级（Library/WechatPrivate 优先）扫描全容器，暂缓进入聊天图片/视频等重型目录。
+        WCScanTree(&scan, container, 0);
 
-    // 第二阶段：若常规目录完全未命中 mmexpt，再用剩余预算兜底扫描延后的重型目录。
-    if (scan.exptDirs.count == 0 && scan.deferred.count > 0 && !scan.timedOut && !scan.budgetHit) {
-        scan.deferHeavy = NO;
-        for (WCDeferredDir *item in scan.deferred) {
-            if (scan.timedOut || scan.budgetHit) break;
-            WCScanSubtreeWithCap(&scan, item.path, item.depth);
+        // 第二阶段：若常规目录完全未命中 mmexpt，再用剩余预算兜底扫描延后的重型目录。
+        if (scan.exptDirs.count == 0 && scan.deferred.count > 0 && !scan.timedOut && !scan.budgetHit) {
+            scan.deferHeavy = NO;
+            for (WCDeferredDir *item in scan.deferred) {
+                if (scan.timedOut || scan.budgetHit) break;
+                WCScanSubtreeWithCap(&scan, item.path, item.depth);
+            }
+        } else if (scan.exptDirs.count > 0) {
+            scan.skippedHeavy = scan.deferred.count;
         }
-    } else if (scan.exptDirs.count > 0) {
-        scan.skippedHeavy = scan.deferred.count;
     }
 
-    [log appendFormat:@"\n── 容器结构（深度 ≤ 2，最多 %lu 行）──\n", (unsigned long)kTreeLineLimit];
-    [log appendString:scan.tree];
-    if (scan.treeLines >= kTreeLineLimit) [log appendString:@"…（结构输出已达上限）\n"];
+    // 容器结构与遍历统计两段日志只在实际扫描时输出；直接定位命中时跳过。
+    if (scanRan) {
+        [log appendFormat:@"\n── 容器结构（深度 ≤ 2，最多 %lu 行）──\n", (unsigned long)kTreeLineLimit];
+        [log appendString:scan.tree];
+        if (scan.treeLines >= kTreeLineLimit) [log appendString:@"…（结构输出已达上限）\n"];
 
-    [log appendFormat:@"\n── 遍历统计 ──\n"
-                       @"访问条目 %lu，进入目录 %lu，opendir 失败 %lu，"
-                       @"因深度上限未下钻 %lu",
-     (unsigned long)scan.visited, (unsigned long)scan.dirs,
-     (unsigned long)scan.openFailed, (unsigned long)scan.depthLimited];
-    if (scan.skippedHeavy > 0) {
-        [log appendFormat:@"，已命中后跳过大型缓存目录 %lu", (unsigned long)scan.skippedHeavy];
+        [log appendFormat:@"\n── 遍历统计 ──\n"
+                           @"访问条目 %lu，进入目录 %lu，opendir 失败 %lu，"
+                           @"因深度上限未下钻 %lu",
+         (unsigned long)scan.visited, (unsigned long)scan.dirs,
+         (unsigned long)scan.openFailed, (unsigned long)scan.depthLimited];
+        if (scan.skippedHeavy > 0) {
+            [log appendFormat:@"，已命中后跳过大型缓存目录 %lu", (unsigned long)scan.skippedHeavy];
+        }
+        if (scan.subtreeCapped > 0) {
+            [log appendFormat:@"，单子树超限截断 %lu", (unsigned long)scan.subtreeCapped];
+        }
+        [log appendFormat:@"\n用时 %.2fs%@%@\n",
+         NSProcessInfo.processInfo.systemUptime - began,
+         scan.timedOut ? @"（超时中止，结果可能不完整）" : @"",
+         scan.budgetHit ? @"（总条目预算用尽，结果可能不完整）" : @""];
+    } else {
+        [log appendFormat:@"\n── 直接定位完成 ──\n"
+                           @"跳过全树扫描，用时 %.4fs\n",
+         NSProcessInfo.processInfo.systemUptime - began];
     }
-    if (scan.subtreeCapped > 0) {
-        [log appendFormat:@"，单子树超限截断 %lu", (unsigned long)scan.subtreeCapped];
-    }
-    [log appendFormat:@"\n用时 %.2fs%@%@\n",
-     NSProcessInfo.processInfo.systemUptime - began,
-     scan.timedOut ? @"（超时中止，结果可能不完整）" : @"",
-     scan.budgetHit ? @"（总条目预算用尽，结果可能不完整）" : @""];
 
     if (scan.exptish.count) {
         [log appendFormat:@"\n── 名字带 expt 的条目（%lu 个，最多列 40）──\n",
@@ -607,10 +709,19 @@ NSArray<NSString *> *WCExptDirectories(NSString **diagnostic) {
         }
     }
 
-    NSArray<NSString *> *result = [scan.exptDirs sortedArrayUsingSelector:@selector(compare:)];
+    NSArray<NSString *> *result = [(directHit ? directDirs : scan.exptDirs)
+        sortedArrayUsingSelector:@selector(compare:)];
     if (result.count) {
         [log appendFormat:@"\n── 命中 mmexpt（%lu 个）──\n", (unsigned long)result.count];
         for (NSString *path in result) [log appendFormat:@"  %@\n", path];
+    } else if (scanRan && (scan.budgetHit || scan.timedOut)) {
+        // 关键修复：预算耗尽/超时时不再断言「整棵树没有 mmexpt」。
+        [log appendString:@"\n扫描未完成（条目预算用尽或超时），无法断定 mmexpt 不存在。\n"];
+        [log appendString:@"直接定位的 5 条候选路径也未命中：可能是微信还没落盘实验缓存，"
+                           @"可先完全退出微信、冷启动进主界面一次、再清后台后重试。\n"];
+        if (scan.exptish.count) {
+            [log appendString:@"但存在名字带 expt 的条目（见上），实验数据可能换了目录名。\n"];
+        }
     } else {
         [log appendString:@"\n整棵容器树里没有名为 mmexpt 的目录。\n"];
         if (scan.exptish.count) {

@@ -26,7 +26,8 @@ void WCReleaseAccess(int64_t handle);
 NSString *_Nullable WCWeChatDataContainer(NSString *_Nullable *_Nullable diagnostic);
 
 /// 在微信 Data 容器里递归查找所有名为 mmexpt 的目录（可能多个账号）。
-/// 对容器根申请扩展后遍历整棵子树，不依赖对目录层级的任何假设。
+/// 先直接探测已知的 mmexpt 候选路径（Library/WechatPrivate/<账号>/mmexpt 等），
+/// 未命中再对容器根申请扩展后遍历整棵子树兜底。
 /// diagnostic 输出容器浅层结构、遍历统计和名字带 expt 的条目，便于定位。
 NSArray<NSString *> *WCExptDirectories(NSString *_Nullable *_Nullable diagnostic);
 

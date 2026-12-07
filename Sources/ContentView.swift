@@ -141,7 +141,7 @@ private struct DiagnosticView: View {
                     }
 
                     SectionCard(title: "微信实验目录", systemImage: "folder") {
-                        Text("目标路径：<微信 Data 容器>/Library/Caches/<MD5(用户名)>/mmexpt/")
+                        Text("目标路径：<微信 Data 容器>/Library/WechatPrivate/<MD5(用户名)>/mmexpt/")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Button {
