@@ -27,7 +27,9 @@ private enum DeviceCompatibility {
 }
 
 struct SafeCompatibilityView: View {
-    @State private var checked = false
+    private var systemReport: String {
+        "设备系统：iOS \(DeviceCompatibility.systemVersion)\\n系统构建号：\(DeviceCompatibility.buildVersion)\\n兼容性提示：原版沙盒访问方案在 iOS 27.3 beta 2 起已知失效。此安全版不会访问或修改微信私有数据。"
+    }
 
     var body: some View {
         NavigationStack {
@@ -50,7 +52,7 @@ struct SafeCompatibilityView: View {
                              ? "当前系统处于原版沙盒访问方案已知不兼容的版本范围。"
                              : "当前系统版本未达到已知的不兼容版本门槛；这不代表沙盒访问一定可用。")
                             .font(.body)
-                        Text("原项目依赖的沙盒漏洞已在 iOS 27.3 beta 2 起修补。修改版本号判断不能恢复该能力。")
+                        Text("原项目依赖的沙盒漏洞已在 iOS 27.3 beta 2 起修补。仅凭系统版本号无法确认 beta 构建差异；修改版本号判断也不能恢复该能力。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -71,10 +73,8 @@ struct SafeCompatibilityView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
 
-                    Button {
-                        checked.toggle()
-                    } label: {
-                        Label(checked ? "系统信息已刷新" : "确认系统信息", systemImage: "arrow.clockwise")
+                    ShareLink(item: systemReport) {
+                        Label("分享系统诊断信息", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
