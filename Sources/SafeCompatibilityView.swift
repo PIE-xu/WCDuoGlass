@@ -28,7 +28,7 @@ private enum DeviceCompatibility {
 
 struct SafeCompatibilityView: View {
     private var systemReport: String {
-        "设备系统：iOS \(DeviceCompatibility.systemVersion)\\n系统构建号：\(DeviceCompatibility.buildVersion)\\n兼容性提示：原版沙盒访问方案在 iOS 27.3 beta 2 起已知失效。此安全版不会访问或修改微信私有数据。"
+        "设备系统：iOS \(DeviceCompatibility.systemVersion)\n系统构建号：\(DeviceCompatibility.buildVersion)\n兼容性提示：原版沙盒访问方案在 iOS 27.3 beta 2 起已知失效。此安全版不会访问或修改微信私有数据。"
     }
 
     var body: some View {
